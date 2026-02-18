@@ -1,0 +1,139 @@
+project:
+  name: adaptive-streaming-asr-librispeech-musan
+  title: SNR-Adaptive Streaming Conformer for Low-Latency Robust ASR
+
+paths:
+  data_root: data
+  artifacts_root: artifacts
+  manifests_dir: data/manifests
+  checkpoints_dir: artifacts/checkpoints
+  exports_dir: artifacts/exports
+
+run:
+  seed: 1337
+  deterministic: true
+  device: auto
+  experiments:
+    - baseline_fixed_lookahead
+    - proposed_snr_adaptive
+    - ablation_remove_chunk_consistency_regularization
+
+data:
+  mode: full
+  sample_rate: 16000
+  noisy_eval:
+    snr_db: [20, 10, 0]
+    seed: 2026
+  librispeech:
+    checksum_url: https://www.openslr.org/resources/12/md5sum.txt
+    subsets:
+      - train-clean-100
+      - train-clean-360
+      - dev-clean
+      - dev-other
+      - test-clean
+      - test-other
+    resources:
+      train-clean-100: https://www.openslr.org/resources/12/train-clean-100.tar.gz
+      train-clean-360: https://www.openslr.org/resources/12/train-clean-360.tar.gz
+      dev-clean: https://www.openslr.org/resources/12/dev-clean.tar.gz
+      dev-other: https://www.openslr.org/resources/12/dev-other.tar.gz
+      test-clean: https://www.openslr.org/resources/12/test-clean.tar.gz
+      test-other: https://www.openslr.org/resources/12/test-other.tar.gz
+
+  musan:
+    archive_url: https://www.openslr.org/resources/17/musan.tar.gz
+
+features:
+  sample_rate: 16000
+  n_fft: 400
+  win_length: 400
+  hop_length: 160
+  n_mels: 80
+  specaugment:
+    time_masks: 2
+    max_time_mask: 40
+    freq_masks: 2
+    max_freq_mask: 10
+
+model:
+  d_model: 256
+  num_layers: 8
+  num_heads: 8
+  ff_multiplier: 4
+  dropout: 0.1
+  left_context_frames: 192
+  lookahead_buckets_ms: [80, 160, 320]
+  chunk_ms: 160
+
+train:
+  epochs: 20
+  batch_size: 16
+  num_workers: 8
+  learning_rate: 0.0008
+  weight_decay: 0.0001
+  grad_clip_norm: 5.0
+  amp: true
+  ddp: true
+  max_steps_per_experiment: null
+  log_interval: 20
+
+eval:
+  batch_size: 8
+  num_workers: 4
+  bootstrap_samples: 1000
+  splits:
+    - test-clean
+    - test-other
+    - test-clean-noisy-20
+    - test-clean-noisy-10
+    - test-clean-noisy-0
+    - test-other-noisy-20
+    - test-other-noisy-10
+    - test-other-noisy-0
+
+experiments:
+  baseline_fixed_lookahead:
+    description: Parameter-matched fixed-right-context streaming Conformer-CTC (single static lookahead, no adaptive policy, no consistency term), trained with identical optimizer and augmentation budget.
+    use_adaptive_policy: false
+    fixed_lookahead_ms: 160
+    latency_penalty_weight: 0.0005
+    consistency_weight: 0.0
+    noise_curriculum: true
+    specaugment: true
+
+  proposed_snr_adaptive:
+    description: SNR-conditioned adaptive lookahead policy head + latency penalty + chunk-consistency regularization.
+    use_adaptive_policy: true
+    fixed_lookahead_ms: 160
+    latency_penalty_weight: 0.0005
+    consistency_weight: 0.05
+    noise_curriculum: true
+    specaugment: true
+
+  ablation_remove_chunk_consistency_regularization:
+    description: Remove chunk-consistency regularization term.
+    use_adaptive_policy: true
+    fixed_lookahead_ms: 160
+    latency_penalty_weight: 0.0005
+    consistency_weight: 0.0
+    noise_curriculum: true
+    specaugment: true
+
+  ablation_remove_adaptive_policy_head:
+    description: Remove adaptive policy head and use fixed lookahead only.
+    use_adaptive_policy: false
+    fixed_lookahead_ms: 160
+    latency_penalty_weight: 0.0005
+    consistency_weight: 0.0
+    noise_curriculum: true
+    specaugment: true
+
+  ablation_remove_noise_curriculum:
+    description: Remove noise curriculum (train only on clean speech with standard SpecAugment).
+    use_adaptive_policy: true
+    fixed_lookahead_ms: 160
+    latency_penalty_weight: 0.0005
+    consistency_weight: 0.05
+    noise_curriculum: false
+    specaugment: true
